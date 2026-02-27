@@ -83,7 +83,7 @@ Related items are grouped. When investigating an item, append **Notes** beneath 
 - [ ] **P3** | **S** | **UX-09: Drop target highlight shows source zone**: The droppable-area highlight glows on the zone the card came from, which is misleading.
 
 - [x] **P3** | **S** | **UX-10: Echo Manifold motes need numeric label**: Show the mote count as a number in addition to the visual pip indicator.
-  - **Resolved**: Added `{motes}/{MAX_MOTES}` text label with `tabular-nums` at the start of the motes row.
+  - **Resolved**: "MOTES" label on left, pip buttons in center, `{motes}/{MAX_MOTES}` counter on right with `tabular-nums`.
 
 ---
 
@@ -96,7 +96,7 @@ Related items are grouped. When investigating an item, append **Notes** beneath 
 ## UX Improvements — General
 
 - [x] **P2** | **S** | **UX-12: Focus threshold flavor text should be removed**: Do not display flavor text like "The Weavers are watching..." for Focus thresholds. Instead, change the Focus value color as it hits each threshold.
-  - **Resolved**: Color thresholds implemented via `getFocusThreshold()` in focusCalculator.ts. Ramp: normal (#7a42e0 focus) → elevated (#ffbb33 capacitance) → warning (#ff6600) → critical (#ff4466 ep-negative). Critical level applies `weavers-watch` animation. Glow color tracks threshold. Flavor text previously removed in `17592bd`.
+  - **Resolved**: Color thresholds implemented via `getFocusThreshold()` in focusCalculator.ts. Ramp: normal (#7a42e0 focus) → elevated (#ffbb33 capacitance) → warning (#ff6600) → critical (#ff4466 ep-negative). No background glow — text color only. Flavor text previously removed in `17592bd`.
 
 - [ ] **P3** | **S** | **UX-13: "Clear session data" is unclear**: The Settings option doesn't explain what it deletes, and doesn't actually delete everything it should.
 
