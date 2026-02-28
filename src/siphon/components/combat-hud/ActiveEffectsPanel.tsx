@@ -11,6 +11,7 @@ import type { SelfActiveEffect, SiphonFeature } from '../../types';
 
 interface ActiveEffectsPanelProps {
   onWarpTriggered?: () => void;
+  autoActivatePreviewId?: string | null;
 }
 
 interface PointerSample {
@@ -299,7 +300,7 @@ function VariesActivationForm({ feature, onActivate, onCancel }: VariesActivatio
   );
 }
 
-export function ActiveEffectsPanel({ onWarpTriggered }: ActiveEffectsPanelProps) {
+export function ActiveEffectsPanel({ onWarpTriggered, autoActivatePreviewId }: ActiveEffectsPanelProps) {
   const activeEffects = useSiphonStore((s) => s.activeEffects);
   const highlightDropTargets = useSettingsStore((s) => s.highlightDropTargets);
   const [isDragTarget, setIsDragTarget] = useState(false);
@@ -324,14 +325,18 @@ export function ActiveEffectsPanel({ onWarpTriggered }: ActiveEffectsPanelProps)
     prevEffectCountRef.current = activeEffects.length;
   }, [activeEffects]);
 
-  // Read ghost preview data from active drag data during dragover
+  // Ghost preview: direct hand→effects drag OR auto-activate preview from deck→hand drag
   const activeDragData = isDragTarget ? getActiveDragData() : null;
-  const ghostFeature = activeDragData?.source === 'hand'
+  const directGhostFeature = activeDragData?.source === 'hand'
     ? FEATURE_MAP.get(activeDragData.featureId) ?? null
     : null;
+  const autoActivateGhost = !directGhostFeature && autoActivatePreviewId
+    ? FEATURE_MAP.get(autoActivatePreviewId) ?? null
+    : null;
+  const ghostFeature = directGhostFeature ?? autoActivateGhost;
 
   const handleDragOver = (e: React.DragEvent) => {
-    if (isCardDrag(e.dataTransfer)) {
+    if (isCardDrag(e.dataTransfer) && getActiveDragData()?.source === 'hand') {
       e.preventDefault();
       if (!isDragTarget) {
         setIsDragTarget(true);
@@ -382,7 +387,8 @@ export function ActiveEffectsPanel({ onWarpTriggered }: ActiveEffectsPanelProps)
     setPendingVaries(null);
   };
 
-  const showAmbientHighlight = highlightDropTargets && isCardBeingDragged && !isDragTarget;
+  const activeDrag = getActiveDragData();
+  const showAmbientHighlight = highlightDropTargets && isCardBeingDragged && !isDragTarget && activeDrag?.source === 'hand';
   const showActiveHighlight = isDragTarget;
 
   const hasContent = activeEffects.length > 0 || ghostFeature || pendingVaries;

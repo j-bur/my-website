@@ -9,6 +9,7 @@ import { isVariableCost } from './costCalculator';
 
 export interface ActivationResult {
   spendResult: SpendResult;
+  effectiveCost: number;
   focusGained: number;
   warpTriggered: boolean;
 }
@@ -101,6 +102,7 @@ export function activateFeature(
 
   return {
     spendResult,
+    effectiveCost,
     focusGained,
     warpTriggered: spendResult.warpTriggered,
   };

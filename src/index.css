@@ -271,6 +271,18 @@ body {
   border-radius: 0.5rem;
 }
 
+/* Activation toast — fade in, hold, fade out */
+@keyframes activation-toast {
+  0% { opacity: 0; transform: translateY(8px); }
+  15% { opacity: 1; transform: translateY(0); }
+  85% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+
+.activation-toast {
+  animation: activation-toast 2500ms ease-out forwards;
+}
+
 /* Landing page nav node labels — positioned via 3D projection each frame */
 .nav-label {
   position: absolute;
@@ -360,7 +372,8 @@ body {
 .reduce-motion .ghost-glow,
 .reduce-motion .warp-flash,
 .reduce-motion .warp-pulse,
-.reduce-motion .weavers-watch {
+.reduce-motion .weavers-watch,
+.reduce-motion .activation-toast {
   animation: none !important;
 }
 
@@ -376,6 +389,7 @@ body {
   .warp-flash,
   .warp-pulse,
   .weavers-watch,
+  .activation-toast,
   .glitch-hover:hover,
   .chromatic-aberration:hover,
   .warp-active:hover {

@@ -7,7 +7,11 @@ const ALL_PHASES: ManifoldPhase[] = ['Constellation', 'Revelation', 'Oblivion'];
 
 type SwitchCost = 'free' | 'hit-dice' | 'no-cost';
 
-export function EchoManifoldDeck() {
+interface EchoManifoldDeckProps {
+  onExpandChange?: (expanded: boolean) => void;
+}
+
+export function EchoManifoldDeck({ onExpandChange }: EchoManifoldDeckProps) {
   const { currentPhase, motes, regainMote, spendMotes, switchPhase, phaseSwitchAvailable } = useManifoldStore();
   const phaseInfo = PHASE_INFO[currentPhase];
   const [prevMotes, setPrevMotes] = useState(motes);
@@ -18,22 +22,23 @@ export function EchoManifoldDeck() {
   const [switchCost, setSwitchCost] = useState<SwitchCost>(phaseSwitchAvailable ? 'free' : 'hit-dice');
   const panelRef = useRef<HTMLDivElement>(null);
 
-  const closePanel = () => {
+  const closePanel = useCallback(() => {
     setIsExpanded(false);
     setSelectedPhase(null);
-  };
+    onExpandChange?.(false);
+  }, [onExpandChange]);
 
   const handleClickOutside = useCallback((e: MouseEvent) => {
     if (isExpanded && panelRef.current && !panelRef.current.contains(e.target as Node)) {
       closePanel();
     }
-  }, [isExpanded]);
+  }, [isExpanded, closePanel]);
 
   const handleEscape = useCallback((e: KeyboardEvent) => {
     if (e.key === 'Escape' && isExpanded) {
       closePanel();
     }
-  }, [isExpanded]);
+  }, [isExpanded, closePanel]);
 
   useEffect(() => {
     if (isExpanded) {
@@ -97,8 +102,8 @@ export function EchoManifoldDeck() {
         tabIndex={0}
         aria-label={`Echo Manifold: ${phaseInfo.name}. Click to switch phase.`}
         aria-expanded={isExpanded}
-        onClick={() => { setIsExpanded(!isExpanded); setSelectedPhase(null); }}
-        onKeyDown={(e) => { if (e.key === 'Enter') { setIsExpanded(!isExpanded); setSelectedPhase(null); } }}
+        onClick={() => { const next = !isExpanded; setIsExpanded(next); setSelectedPhase(null); onExpandChange?.(next); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { const next = !isExpanded; setIsExpanded(next); setSelectedPhase(null); onExpandChange?.(next); } }}
       >
         <div className="text-[10px] uppercase tracking-widest text-text-muted mb-1">
           Echo Manifold

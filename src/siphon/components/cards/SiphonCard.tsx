@@ -41,7 +41,7 @@ export function SiphonCard({
         ${isRaised ? 'border-siphon-accent shadow-lg shadow-siphon-accent/20 -translate-y-2 z-10' : 'border-card-border'}
         ${isUnplayable ? 'opacity-40 saturate-50' : ''}
         ${isDragging ? 'opacity-50' : ''}
-        ${compact ? 'w-[160px] min-h-[224px]' : `w-[200px] ${isRaised ? 'h-[280px]' : 'min-h-[280px]'}`}
+        ${compact ? 'w-[130px] min-h-[176px]' : `w-[160px] ${isRaised ? 'h-[220px]' : 'min-h-[220px]'}`}
         ${isDraggable && !isUnplayable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}
         bg-card-bg hover:border-siphon-accent/60
       `}

@@ -46,7 +46,8 @@ Related items are grouped. When investigating an item, append **Notes** beneath 
 - [x] **P1** | **S** | **BUG-07: Echo Manifold deck not clickable**: Cannot click the Echo Manifold deck to swap the active Phase.
   - **Resolved**: Click expands a phase selection panel showing the 2 non-current phases. Clicking a phase highlights it and shows a confirmation area with resource cost options (Free switch / Hit Dice / No cost override). Confirm/Cancel buttons. Escape or click-outside dismisses.
 
-- [ ] **P2** | **M** | **BUG-08: Triggered features auto-activate on bestow without feedback**: When moving certain cards to hand, they automatically Activate. The UI provides no indication that bestowing these cards will trigger activation.
+- [x] **P2** | **M** | **BUG-08: Triggered features auto-activate on bestow without feedback**: When moving certain cards to hand, they automatically Activate. The UI provides no indication that bestowing these cards will trigger activation.
+  - **Resolved**: Two-part feedback: (1) **Pre-action ghost preview**: When dragging an `activation:None` deck card over HandArea, ActiveEffectsPanel shows a ghost preview row (EP cost, focus dice, warp warning) — identical to hand→effects drags. HandArea detects auto-activate drags via `onAutoActivatePreview` callback, CombatHUD lifts state and passes `autoActivatePreviewId` to ActiveEffectsPanel. (2) **Post-action toast**: `ActivationToast` component shows feature name, EP spent, and Focus gained as a self-dismissing notification (2.5s). `activateFeature()` returns `effectiveCost`. Toast uses `activation-toast` CSS animation and respects reduced motion.
 
 ---
 
@@ -78,9 +79,11 @@ Related items are grouped. When investigating an item, append **Notes** beneath 
 
 ### Layout & Overflow
 
-- [ ] **P2** | **M** | **UX-08: 9 selected cards causes left panel overflow**: With 9 cards in the Selected deck, clicking it overflows the left panel and requires page scroll. Needs scroll containment or card compression.
+- [x] **P2** | **M** | **UX-08: 9 selected cards causes left panel overflow**: With 9 cards in the Selected deck, clicking it overflows the left panel and requires page scroll. Needs scroll containment or card compression.
+  - **Resolved**: Grid restructured — SelectedDeck now spans full left column (all 3 grid rows). EchoManifoldDeck + PhaseAbilities moved to right sidebar. Expanded panel uses `flex-1 min-h-0 overflow-y-auto` to fill available column height and scroll internally. Grid container uses `h-screen overflow-hidden` to cap at viewport. Card sizes reduced for 1080p: normal 200×280→160×220, compact 160×224→130×176. Grimoire scaled 200×280→150×210. Deck button 144×176→112×144.
 
-- [ ] **P3** | **S** | **UX-09: Drop target highlight shows source zone**: The droppable-area highlight glows on the zone the card came from, which is misleading.
+- [x] **P3** | **S** | **UX-09: Drop target highlight shows source zone**: The droppable-area highlight glows on the zone the card came from, which is misleading.
+  - **Resolved**: Full source validation in both ambient and active highlights. `handleDragOver` in HandArea only accepts `source === 'deck'` drags, ActiveEffectsPanel only accepts `source === 'hand'`. Without `e.preventDefault()`, browser shows "not allowed" cursor and no highlight ring appears. Ambient highlight conditions also filter by source. AlliesPanel already filtered correctly.
 
 - [x] **P3** | **S** | **UX-10: Echo Manifold motes need numeric label**: Show the mote count as a number in addition to the visual pip indicator.
   - **Resolved**: "MOTES" label on left, pip buttons in center, `{motes}/{MAX_MOTES}` counter on right with `tabular-nums`.

@@ -1,22 +1,24 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useSiphonStore, useSettingsStore } from '../../store';
 import { TRIGGERED_FEATURE_IDS, FEATURE_MAP } from '../../data/featureConstants';
-import { setCardDragData, getCardDragData, isCardDrag, setActiveDragData } from '../../types/dragData';
+import { setCardDragData, getCardDragData, isCardDrag, setActiveDragData, getActiveDragData } from '../../types/dragData';
 import { useCardDragDetection } from '../../hooks/useCardDragDetection';
 import { activateFeature } from '../../utils/activateFeature';
 import { isVariableCost } from '../../utils/costCalculator';
 import { SiphonCard } from '../cards/SiphonCard';
 
-const CARD_WIDTH = 200;
+const CARD_WIDTH = 160;
 const CARD_GAP = 16; // gap-4
 
 interface HandAreaProps {
   onWarpTriggered?: () => void;
+  onAutoActivated?: (data: { featureName: string; epSpent: number; focusGained: number }) => void;
+  onAutoActivatePreview?: (featureId: string | null) => void;
   selectedAllyId?: string | null;
   onAllyBestowed?: () => void;
 }
 
-export function HandArea({ onWarpTriggered, selectedAllyId, onAllyBestowed }: HandAreaProps) {
+export function HandArea({ onWarpTriggered, onAutoActivated, onAutoActivatePreview, selectedAllyId, onAllyBestowed }: HandAreaProps) {
   const handCardIds = useSiphonStore((s) => s.handCardIds);
   const selectedCardIds = useSiphonStore((s) => s.selectedCardIds);
   const bestowToSelf = useSiphonStore((s) => s.bestowToSelf);
@@ -83,19 +85,27 @@ export function HandArea({ onWarpTriggered, selectedAllyId, onAllyBestowed }: Ha
   );
 
   const handleDragOver = (e: React.DragEvent) => {
-    if (isCardDrag(e.dataTransfer)) {
+    const drag = getActiveDragData();
+    if (isCardDrag(e.dataTransfer) && drag?.source === 'deck') {
       e.preventDefault();
       setIsDragTarget(true);
+      // Signal auto-activate preview for activation:None deck cards
+      const feature = FEATURE_MAP.get(drag.featureId);
+      if (feature?.activation === 'None') {
+        onAutoActivatePreview?.(drag.featureId);
+      }
     }
   };
 
   const handleDragLeave = () => {
     setIsDragTarget(false);
+    onAutoActivatePreview?.(null);
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragTarget(false);
+    onAutoActivatePreview?.(null);
     const data = getCardDragData(e.dataTransfer);
     if (data?.source === 'deck') {
       const feature = FEATURE_MAP.get(data.featureId);
@@ -104,8 +114,15 @@ export function HandArea({ onWarpTriggered, selectedAllyId, onAllyBestowed }: Ha
       // Activation:None auto-activate after bestow
       if (feature.activation === 'None') {
         const result = activateFeature(data.featureId);
-        if (result?.warpTriggered) {
-          onWarpTriggered?.();
+        if (result) {
+          onAutoActivated?.({
+            featureName: feature.name,
+            epSpent: result.effectiveCost,
+            focusGained: result.focusGained,
+          });
+          if (result.warpTriggered) {
+            onWarpTriggered?.();
+          }
         }
       }
     }
@@ -122,7 +139,8 @@ export function HandArea({ onWarpTriggered, selectedAllyId, onAllyBestowed }: Ha
     }
   };
 
-  const showAmbientHighlight = highlightDropTargets && isCardBeingDragged && !isDragTarget;
+  const activeDrag = getActiveDragData();
+  const showAmbientHighlight = highlightDropTargets && isCardBeingDragged && !isDragTarget && activeDrag?.source === 'deck';
   const showActiveHighlight = isDragTarget;
 
   if (handCards.length === 0) {

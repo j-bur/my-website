@@ -1,7 +1,7 @@
 # Implementation Status
 
-**Last Updated**: 2026-02-26
-**Current Phase**: Phase 8D Complete (Phase 8 Complete) + Backlog fixes (3 sessions)
+**Last Updated**: 2026-02-27
+**Current Phase**: Phase 8D Complete (Phase 8 Complete) + Backlog fixes (4 sessions) + Layout restructure
 
 ---
 
@@ -75,16 +75,33 @@
 
 ---
 
+## Backlog Fixes (2026-02-27, Session 4)
+
+| Item | Status | Summary |
+|------|--------|---------|
+| BUG-08 | ✅ Resolved | Auto-activation feedback — two-part: (1) Ghost preview in ActiveEffectsPanel when dragging activation:None deck cards over HandArea (lifted state via `autoActivatePreviewId` through CombatHUD). (2) `ActivationToast` post-action notification (2.5s). `activateFeature()` returns `effectiveCost`. |
+| UX-08 | ✅ Resolved | Full grid restructure: SelectedDeck spans full left column (3 rows), EchoManifoldDeck + PhaseAbilities moved to right sidebar. Expanded panel uses `flex-1 min-h-0 overflow-y-auto` for available-height scrolling. Grid capped at `h-screen overflow-hidden`. |
+| UX-09 | ✅ Resolved | Full source validation in `handleDragOver`: HandArea only accepts `source === 'deck'`, ActiveEffectsPanel only accepts `source === 'hand'`. No `e.preventDefault()` = browser "not allowed" cursor + no highlight ring. |
+| (sizing) | ✅ Done | 1080p viewport fitting: SiphonCard 200×280→160×220 (normal), 160×224→130×176 (compact). Grimoire 200×280→150×210. Deck button 144×176→112×144. HandArea CARD_WIDTH 200→160. |
+| (layout) | ✅ Done | Right sidebar reordered: ResourceDisplay, WildSurgeDeck, EchoManifoldDeck, PhaseAbilities, rest buttons, Grimoire. PhaseAbilities hidden when EchoManifoldDeck phase selector is open (`manifoldExpanded` state in CombatHUD). |
+
+**Files modified**: `ActiveEffectsPanel.tsx`, `HandArea.tsx`, `SelectedDeck.tsx`, `CombatHUD.tsx`, `EchoManifoldDeck.tsx`, `SiphonCard.tsx`, `Grimoire.tsx`, `activateFeature.ts`, `index.css`, `index.ts` (barrel)
+**Files created**: `ActivationToast.tsx`
+**Tests**: 481 passing across 33 test files (no new tests — all existing 481 tests continue to pass)
+
+---
+
 ## Next Session
 
 1. **Phase 7C: Visual Effects** — Warp visual, chromatic aberration, high focus warning (deferred from Phase 7)
 2. Or begin Phase 9 planning if applicable
 3. All 481 tests passing across 33 test files
-4. Phase 8 is fully complete (8A-8D); all P1 bugs resolved; UX-02/UX-05/UX-10/UX-12 resolved
-5. Review remaining P2 backlog items: BUG-08, UX-01, UX-06, UX-07, UX-08, UX-11, UX-14
+4. Phase 8 is fully complete (8A-8D); all P1 bugs resolved; BUG-08/UX-02/UX-05/UX-08/UX-09/UX-10/UX-12 resolved
+5. Review remaining P2 backlog items: UX-01, UX-06, UX-07, UX-11, UX-14
 
 > **Note**: Phase 7C (Visual Effects) was originally next but deferred until after Phase 8. Phase 8 is now complete, so Phase 7C effects (warp visual, chromatic aberration, high focus warning) can proceed.
-> **Note**: Combat → Deck Builder navigation restored via Grimoire (right sidebar bottom, CSS book/tome). Deck Builder → Combat via "Enter Combat" button.
+> **Note**: Combat → Deck Builder navigation restored via Grimoire (right sidebar, CSS book/tome). Deck Builder → Combat via "Enter Combat" button.
+> **Note**: Grid layout was significantly restructured in Session 4: SelectedDeck spans entire left column, EchoManifoldDeck + PhaseAbilities in right sidebar, grid capped at `h-screen`. All card sizes reduced ~20% for 1080p. PhaseAbilities hide when manifold phase selector is open.
 
 ---
 

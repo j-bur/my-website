@@ -6,7 +6,7 @@ export function Grimoire() {
   const featureCount = FEATURE_MAP.size;
 
   return (
-    <div className="mt-auto flex flex-col items-center">
+    <div className="flex flex-col items-center">
       <button
         onClick={() => navigate('/deck-builder')}
         className="grimoire group relative cursor-pointer border-0 bg-transparent p-0"
@@ -17,8 +17,8 @@ export function Grimoire() {
         <div
           className="relative overflow-hidden rounded-r-sm rounded-l-none transition-all duration-300 group-hover:scale-[1.03]"
           style={{
-            width: 200,
-            height: 280,
+            width: 150,
+            height: 210,
             background: 'linear-gradient(135deg, #2a1f2e 0%, #1e1524 40%, #261a2d 70%, #201828 100%)',
             boxShadow: '2px 4px 12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.04)',
             borderRight: '3px solid rgba(200, 190, 180, 0.15)',
@@ -28,7 +28,7 @@ export function Grimoire() {
           <div
             className="absolute top-0 left-0 h-full"
             style={{
-              width: 16,
+              width: 12,
               background: 'linear-gradient(90deg, #1a1220 0%, #241830 50%, #1e1428 100%)',
               borderRight: '1px solid rgba(255,187,51,0.12)',
               backgroundImage: `repeating-linear-gradient(
@@ -54,10 +54,10 @@ export function Grimoire() {
           <div
             className="absolute"
             style={{
-              top: 14,
-              left: 26,
-              right: 14,
-              bottom: 14,
+              top: 10,
+              left: 20,
+              right: 10,
+              bottom: 10,
               border: '1px solid rgba(255,187,51,0.15)',
               borderRadius: 2,
             }}
@@ -67,10 +67,10 @@ export function Grimoire() {
           <div
             className="absolute"
             style={{
-              top: 22,
-              left: 34,
-              right: 22,
-              bottom: 22,
+              top: 16,
+              left: 26,
+              right: 16,
+              bottom: 16,
               border: '1px solid rgba(255,187,51,0.08)',
               borderRadius: 1,
             }}
@@ -79,7 +79,7 @@ export function Grimoire() {
           {/* Title text on cover */}
           <div
             className="absolute left-0 right-0 flex flex-col items-center"
-            style={{ top: 40, paddingLeft: 16 }}
+            style={{ top: 30, paddingLeft: 12 }}
           >
             <span
               className="text-[11px] font-semibold tracking-[0.15em] uppercase"
@@ -100,10 +100,10 @@ export function Grimoire() {
             className="absolute flex items-center justify-center"
             style={{
               top: '55%',
-              left: 'calc(50% + 8px)',
+              left: 'calc(50% + 6px)',
               transform: 'translate(-50%, -50%)',
-              width: 52,
-              height: 52,
+              width: 40,
+              height: 40,
               borderRadius: '50%',
               border: '2px solid rgba(255,187,51,0.3)',
               background: 'radial-gradient(circle, rgba(255,187,51,0.08) 0%, transparent 70%)',
@@ -121,9 +121,9 @@ export function Grimoire() {
           <div
             className="absolute left-1/2"
             style={{
-              bottom: 40,
-              transform: 'translateX(calc(-50% + 8px))',
-              width: 60,
+              bottom: 30,
+              transform: 'translateX(calc(-50% + 6px))',
+              width: 45,
               height: 1,
               background: 'linear-gradient(90deg, transparent, rgba(255,187,51,0.2), transparent)',
             }}

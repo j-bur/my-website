@@ -7,11 +7,12 @@ import { SiphonCard } from '../cards/SiphonCard';
 
 interface SelectedDeckProps {
   onWarpTriggered?: () => void;
+  onAutoActivated?: (data: { featureName: string; epSpent: number; focusGained: number }) => void;
   selectedAllyId?: string | null;
   onAllyBestowed?: () => void;
 }
 
-export function SelectedDeck({ onWarpTriggered, selectedAllyId, onAllyBestowed }: SelectedDeckProps) {
+export function SelectedDeck({ onWarpTriggered, onAutoActivated, selectedAllyId, onAllyBestowed }: SelectedDeckProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const [revealedCardId, setRevealedCardId] = useState<string | null>(null);
@@ -84,18 +85,25 @@ export function SelectedDeck({ onWarpTriggered, selectedAllyId, onAllyBestowed }
     // Activation:None features auto-activate after bestow
     if (feature.activation === 'None') {
       const result = activateFeature(featureId);
-      if (result?.warpTriggered) {
-        onWarpTriggered?.();
+      if (result) {
+        onAutoActivated?.({
+          featureName: feature.name,
+          epSpent: result.effectiveCost,
+          focusGained: result.focusGained,
+        });
+        if (result.warpTriggered) {
+          onWarpTriggered?.();
+        }
       }
     }
   };
 
   return (
-    <div ref={panelRef} className="relative flex flex-col items-start">
+    <div ref={panelRef} className="relative flex flex-col items-start h-full">
       {/* Expanded card fan (above the deck) */}
       {isExpanded && deckCards.length > 0 && (
         <div
-          className={`flex gap-2 flex-wrap mb-2 p-2 border rounded-lg bg-siphon-bg/80 backdrop-blur-sm ${
+          className={`flex-1 min-h-0 flex gap-2 flex-wrap content-start mb-2 p-2 border rounded-lg bg-siphon-bg/80 backdrop-blur-sm overflow-y-auto ${
             selectedAllyId ? 'border-ep-positive/50' : 'border-siphon-border/50'
           }`}
           role="list"
@@ -166,7 +174,7 @@ export function SelectedDeck({ onWarpTriggered, selectedAllyId, onAllyBestowed }
       {/* Deck icon */}
       <button
         className={`
-          w-36 h-44 border-2 rounded-lg flex flex-col items-center justify-center gap-1
+          mt-auto w-28 h-36 border-2 rounded-lg flex flex-col items-center justify-center gap-1
           transition-all cursor-pointer
           ${isExpanded
             ? 'border-siphon-accent bg-siphon-accent/10'
