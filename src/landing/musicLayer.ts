@@ -7,22 +7,35 @@ import { vertexAtScreen, type PlacedNavNode } from './navNodes';
 /**
  * Music on the mesh: light that runs along the mesh's own edges.
  *
- * Every instrument is joined to the hub by a bundle of routes, like strings.
- * A note sends a spark down one of them (high notes one side, low notes the other),
- * and lights up the few facets around the instrument.
+ * Every note sends a bolt from its instrument to the hub, and a chord sends one for each of
+ * its notes, fanned out by pitch. Every bolt finds its own slightly random way. A bolt is as
+ * long as its note: short notes are sparks, and a note still held when its bolt arrives
+ * stays joined to the hub like an arc of lightning until it is let go.
  *
  * This is an overlay with its own small buffers, drawn over the finished mesh.
  * It is invisible while no music plays, and the mesh's own materials are untouched.
  */
 
-/** Routes from each instrument to the hub. */
-const LANES = 7;
-/** Sideways distance between neighbouring routes at their widest, in world units. */
-const LANE_SPREAD = 42;
-/** Seconds a spark takes to reach the hub (two beats of the song). */
-const TRAVEL_SECONDS = 1.0;
-/** Part of the route that glows behind a spark. */
-const TAIL = 0.42;
+/** Seconds a bolt takes to reach the hub, and how much that varies from bolt to bolt. */
+const TRAVEL_SECONDS = 0.9;
+const TRAVEL_VARIATION = 0.12;
+/** Bolts are at least this long, in seconds. */
+const SHORTEST_BOLT = 0.24;
+/** Part of the route that glows brightly behind the head of a bolt. */
+const LEAD = 0.42;
+/** How far a route bends, as parts of the distance to the hub: between notes of a chord, over the range, and at random. */
+const CHORD_FAN = 0.09;
+const PITCH_BEND = 0.16;
+const RANDOM_BEND = 0.12;
+const RANDOM_WIGGLE = 0.045;
+/** Seconds between the notes of a chord, like a quick strum. */
+const CHORD_STAGGER = 0.018;
+/** Held notes: brightness of the arc, how often it strikes a new way, and how long the old way lingers. */
+const ARC_GLOW = 0.65;
+const ARC_SECONDS: readonly [number, number] = [0.09, 0.26];
+const ARC_FADE_SECONDS = 0.16;
+/** Notes shorter than the first have no arc; longer than the second have a full one, in seconds. */
+const ARC_FROM: readonly [number, number] = [0.4, 0.9];
 /** Light around an instrument: how many facets it reaches, how fast, how long and how brightly each glows. */
 const RING_HOPS = 3;
 const RING_SECONDS_PER_HOP = 0.05;
@@ -32,17 +45,33 @@ const RING_GLOW = 0.5;
 /** Brightness of the route shown while the cursor is on an instrument. */
 const HOVER_GLOW = 0.8;
 
-const MAX_SEGMENTS = 6000;
-const MAX_POINTS = 1500;
+const MAX_SEGMENTS = 9000;
+const MAX_POINTS = 4000;
 
-interface Spark { slot: number; route: number[]; start: number; strength: number; reached: number }
+/** A note to play: its place in the instrument's range (0 low, 1 high) and its length. */
+export interface VoiceLight { height: number; seconds: number }
+
+interface Bolt {
+  slot: number;
+  route: number[];
+  /** How far this bolt's routes bend to the side, kept when an arc strikes again. */
+  bend: number;
+  start: number;
+  travel: number;
+  /** Seconds the note is held. */
+  hold: number;
+  strength: number;
+  reached: number;
+  /** When a held bolt that has arrived next changes its way. */
+  nextStrike: number;
+}
+/** An old way of an arc, fading out. */
+interface Afterglow { slot: number; route: number[]; start: number; strength: number }
 interface Ring { slot: number; hops: [number, number][][]; start: number; strength: number }
 
 interface InstrumentSlot {
   vertex: number;
   color: THREE.Color;
-  /** Routes to the hub. */
-  lanes: number[][];
   /** Edges around the node, grouped by hop distance from it. */
   rings: [number, number][][];
   /** How strongly the node glows; jumps up on each note, then falls. */
@@ -88,11 +117,18 @@ export function routeThrough(graph: MeshGraph, from: number, targets: number[]):
   return route;
 }
 
+const clamp01 = (x: number) => Math.min(Math.max(x, 0), 1);
+/** Random number from -1 to 1. */
+const either = () => Math.random() * 2 - 1;
+/** Start quickly and settle into the hub; past the end, keep going at a steady pace. */
+const ease = (p: number) => (p < 1 ? 1 - (1 - Math.max(p, 0)) ** 1.6 : p);
+
 export class MusicLayer {
   readonly object = new THREE.Group();
 
   private slots: InstrumentSlot[];
-  private sparks: Spark[] = [];
+  private bolts: Bolt[] = [];
+  private afterglows: Afterglow[] = [];
   private rings: Ring[] = [];
   private hover: { slot: number; path: number[] } | null = null;
   private lastTime = 0;
@@ -108,7 +144,10 @@ export class MusicLayer {
   private pointCount = 0;
 
   private graph: MeshGraph;
-  /** Called when a spark passes a vertex, so the faces around it can light up. */
+  private hash: SpatialHash;
+  private hub: number;
+  private hubRings: [number, number][][];
+  /** Called when a bolt passes a vertex, so the faces around it can light up. */
   private onTouch: (vertex: number, energy: number) => void;
 
   constructor(
@@ -121,14 +160,14 @@ export class MusicLayer {
   ) {
     this.graph = graph;
     this.onTouch = onTouch;
-    const hash = buildSpatialHash(graph.positions, graph.vertexCount, 80);
-    const hub = placed[HUB_NODE_INDEX].vertexIndex;
+    this.hash = buildSpatialHash(graph.positions, graph.vertexCount, 80);
+    this.hub = placed[HUB_NODE_INDEX].vertexIndex;
+    this.hubRings = this.buildRings(this.hub);
     this.slots = INSTRUMENT_NODES.map((def, i) => {
       const vertex = placed[instrumentBase + i].vertexIndex;
       return {
         vertex,
         color: new THREE.Color().setStyle(def.color, THREE.LinearSRGBColorSpace),
-        lanes: this.buildLanes(hash, vertex, hub),
         rings: this.buildRings(vertex),
         level: 0,
         state: 'hidden',
@@ -155,24 +194,24 @@ export class MusicLayer {
     geometry.setDrawRange(0, 0);
   }
 
-  private buildLanes(hash: SpatialHash, from: number, hub: number): number[][] {
+  /** Find a way to the hub that bends to one side and wanders a little; never the same twice. */
+  private findRoute(from: number, bend: number): number[] {
     const p = this.graph.positions;
     const ax = p[from * 2], az = p[from * 2 + 1];
-    const bx = p[hub * 2], bz = p[hub * 2 + 1];
-    const length = Math.hypot(bx - ax, bz - az) || 1;
-    const nx = -(bz - az) / length, nz = (bx - ax) / length;
-    return Array.from({ length: LANES }, (_, lane) => {
-      const bow = (lane - (LANES - 1) / 2) * LANE_SPREAD;
-      const targets: number[] = [];
-      for (let step = 1; step <= 8; step++) {
-        const t = step / 9;
-        const side = Math.sin(Math.PI * t) * bow;
-        const v = findNearestVertex(hash, p, ax + (bx - ax) * t + nx * side, az + (bz - az) * t + nz * side);
-        if (v >= 0) targets.push(v);
-      }
-      targets.push(hub);
-      return routeThrough(this.graph, from, targets);
-    });
+    const dx = p[this.hub * 2] - ax, dz = p[this.hub * 2 + 1] - az;
+    const slow = either() * RANDOM_WIGGLE, quick = either() * RANDOM_WIGGLE;
+    const targets: number[] = [];
+    const steps = 12;
+    for (let step = 1; step < steps; step++) {
+      const t = step / steps;
+      // Bolts burst apart early, then close in on the hub.
+      const side = Math.sin(Math.PI * t ** 0.7) * bend
+        + Math.sin(Math.PI * t) * (Math.sin(t * 7) * slow + Math.sin(t * 17) * quick);
+      const v = findNearestVertex(this.hash, p, ax + dx * t - dz * side, az + dz * t + dx * side);
+      if (v >= 0) targets.push(v);
+    }
+    targets.push(this.hub);
+    return routeThrough(this.graph, from, targets);
   }
 
   private buildRings(from: number): [number, number][][] {
@@ -215,14 +254,35 @@ export class MusicLayer {
     return this.slots[slot].level;
   }
 
-  /** A note starts. `height` is its place in the instrument's range (0 low, 1 high). */
-  playNote(slot: number, height: number, strength: number, time: number): void {
+  /** Notes start together: one bolt for each, lowest first. */
+  playNotes(slot: number, voices: readonly VoiceLight[], strength: number, time: number): void {
     const s = this.slots[slot];
     s.level = Math.max(s.level, strength);
     this.onTouch(s.vertex, 0.35 + strength * 0.45);
     this.rings.push({ slot, hops: s.rings, start: time, strength });
-    const lane = Math.min(Math.floor(height * LANES), LANES - 1);
-    this.sparks.push({ slot, route: s.lanes[lane], start: time, strength, reached: 0 });
+    const middle = voices.reduce((sum, v) => sum + v.height, 0) / voices.length;
+    const lean = (middle - 0.5) * PITCH_BEND + either() * RANDOM_BEND;
+    voices.forEach(({ seconds }, i) => {
+      const bend = lean + (i - (voices.length - 1) / 2) * CHORD_FAN + either() * CHORD_FAN * 0.3;
+      this.bolts.push({
+        slot,
+        route: this.findRoute(s.vertex, bend),
+        bend,
+        start: time + i * CHORD_STAGGER,
+        travel: TRAVEL_SECONDS * (1 + either() * TRAVEL_VARIATION),
+        hold: Math.max(seconds, SHORTEST_BOLT),
+        strength: strength / voices.length ** 0.3, // a big chord is wider, not much brighter
+        reached: 0,
+        nextStrike: 0,
+      });
+    });
+  }
+
+  /** Let go of held notes, because the music stopped, jumped or an instrument was switched off. */
+  release(time: number, slot?: number): void {
+    for (const bolt of this.bolts) {
+      if (slot === undefined || bolt.slot === slot) bolt.hold = Math.min(bolt.hold, Math.max(time - bolt.start, SHORTEST_BOLT));
+    }
   }
 
   /** Move everything along and refill the overlay's buffers. */
@@ -246,8 +306,14 @@ export class MusicLayer {
       }
     }
 
-    this.sparks = this.sparks.filter((spark) => time - spark.start < TRAVEL_SECONDS * (1 + TAIL));
-    for (const spark of this.sparks) this.drawSpark(spark, time);
+    this.bolts = this.bolts.filter((bolt) => time - bolt.start < bolt.hold + bolt.travel);
+    for (const bolt of this.bolts) this.drawBolt(bolt, time);
+
+    this.afterglows = this.afterglows.filter((old) => time - old.start < ARC_FADE_SECONDS);
+    for (const { slot, route, start, strength } of this.afterglows) {
+      const glow = strength * (1 - (time - start) / ARC_FADE_SECONDS);
+      for (let i = 1; i < route.length; i++) this.addSegment(route[i - 1], route[i], this.slots[slot].color, glow, glow);
+    }
 
     const ringLife = RING_HOPS * RING_SECONDS_PER_HOP + RING_FADE_SECONDS;
     this.rings = this.rings.filter((ring) => time - ring.start < ringLife);
@@ -257,27 +323,49 @@ export class MusicLayer {
     this.upload(this.pointGeometry, this.pointCount);
   }
 
-  private drawSpark(spark: Spark, time: number): void {
-    const { color } = this.slots[spark.slot];
-    const { route } = spark;
-    const steps = route.length - 1;
-    const progress = (time - spark.start) / TRAVEL_SECONDS;
-    // Start quickly and settle into the hub.
-    const head = (progress < 1 ? 1 - (1 - progress) ** 1.6 : progress) * steps;
-    const tail = Math.max(TAIL * steps, 1);
+  private drawBolt(bolt: Bolt, time: number): void {
+    const age = time - bolt.start;
+    if (age < 0) return;
+    const { color } = this.slots[bolt.slot];
+    const { strength, travel, hold } = bolt;
+    const arc = ARC_GLOW * clamp01((hold - ARC_FROM[0]) / (ARC_FROM[1] - ARC_FROM[0]));
+    const joined = age >= travel && age < hold;
 
-    for (let i = Math.max(Math.floor(head - tail), 0); i < Math.min(head, steps); i++) {
-      const near = 1 - Math.min(Math.max((head - i) / tail, 0), 1);
-      const far = 1 - Math.min(Math.max((head - i - 1) / tail, 0), 1);
-      this.addSegment(route[i], route[i + 1], color, near * near * spark.strength, far * far * spark.strength);
-      this.addPoint(route[i], color, near * spark.strength * 0.8, 3 + near * 3);
+    if (joined && time >= bolt.nextStrike) {
+      // Lightning keeps looking for a better way to the ground.
+      if (bolt.nextStrike > 0) {
+        this.afterglows.push({ slot: bolt.slot, route: bolt.route, start: time, strength: arc * strength });
+        bolt.route = this.findRoute(this.slots[bolt.slot].vertex, bolt.bend + either() * CHORD_FAN * 0.5);
+      } else {
+        this.rings.push({ slot: bolt.slot, hops: this.hubRings, start: time, strength });
+      }
+      bolt.nextStrike = time + ARC_SECONDS[0] + Math.random() * (ARC_SECONDS[1] - ARC_SECONDS[0]);
     }
 
+    const { route } = bolt;
+    const steps = route.length - 1;
+    const head = ease(age / travel) * steps;
+    const tail = age > hold ? ease((age - hold) / travel) * steps : 0;
+    const lead = Math.max(LEAD * steps, 1);
+    const glowAt = (i: number) => {
+      const bright = clamp01(1 - (head - i) / lead) ** 2;
+      const shimmer = 0.75 + 0.25 * Math.sin(i * 0.9 - time * 26 + bolt.bend * 90);
+      const body = arc * shimmer * (age > hold ? clamp01((i - tail) / 3) : 1);
+      return Math.max(bright * (age > hold ? clamp01((i - tail) / 2 + 0.3) : 1), body) * strength;
+    };
+
+    for (let i = Math.floor(tail); i < Math.min(head, steps); i++) {
+      const near = glowAt(i);
+      this.addSegment(route[i], route[i + 1], color, near, glowAt(i + 1));
+      this.addPoint(route[i], color, near * 0.8, 3 + near * 3);
+    }
+
+    if (age < travel) this.addPoint(route[Math.min(Math.round(head), steps)], color, strength, 6 + strength * 7);
+    if (joined) this.addPoint(this.hub, color, strength * (0.6 + 0.3 * Math.random()), 16 + strength * 12);
     const reached = Math.min(Math.floor(head), steps);
-    if (progress < 1) this.addPoint(route[Math.min(Math.round(head), steps)], color, spark.strength, 7 + spark.strength * 7);
-    for (; spark.reached < reached; spark.reached++) {
-      const last = spark.reached + 1 === steps;
-      this.onTouch(route[spark.reached + 1], (last ? 0.45 : 0.22) * spark.strength);
+    for (; bolt.reached < reached; bolt.reached++) {
+      const last = bolt.reached + 1 === steps;
+      this.onTouch(route[bolt.reached + 1], (last ? 0.45 : 0.22) * strength);
     }
   }
 

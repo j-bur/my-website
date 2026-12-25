@@ -78,11 +78,16 @@ describe('generated song data', () => {
     for (const { id } of INSTRUMENTS) {
       for (const [, { rows }] of scores) expect(rows[id]).toBeDefined();
       expect(SONG_NOTES[id].length).toBeGreaterThan(0);
-      for (const [beat, height, strength] of SONG_NOTES[id]) {
+      for (const [beat, strength, voices] of SONG_NOTES[id]) {
         expect(beat).toBeGreaterThanOrEqual(0);
         expect(beat).toBeLessThan(40);
-        expect(height).toBeGreaterThanOrEqual(0);
-        expect(height).toBeLessThanOrEqual(1);
+        expect(voices.length).toBeGreaterThan(0);
+        for (const [height, beats] of voices) {
+          expect(height).toBeGreaterThanOrEqual(0);
+          expect(height).toBeLessThanOrEqual(1);
+          expect(beats).toBeGreaterThanOrEqual(0);
+          expect(beat + beats).toBeLessThan(44);
+        }
         expect(strength).toBeGreaterThan(0);
         expect(strength).toBeLessThanOrEqual(1);
       }

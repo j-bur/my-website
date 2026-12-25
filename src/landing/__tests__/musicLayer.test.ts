@@ -25,7 +25,9 @@ function makeLayer() {
   const touch = vi.fn();
   const layer = new MusicLayer(graph, placed, 1, new THREE.ShaderMaterial(), new THREE.ShaderMaterial(), touch);
   const [lines, dots] = layer.object.children as [THREE.LineSegments, THREE.Points];
-  return { layer, touch, lines: () => lines.geometry.drawRange.count, dots: () => dots.geometry.drawRange.count };
+  /** Move time along in small steps, like frames. */
+  const run = (from: number, to: number) => { for (let t = from; t <= to; t += 0.04) layer.update(t); };
+  return { layer, touch, run, lines: () => lines.geometry.drawRange.count, dots: () => dots.geometry.drawRange.count };
 }
 
 describe('routeThrough', () => {
@@ -49,13 +51,49 @@ describe('MusicLayer', () => {
   });
 
   it('sends each note to the hub, then goes dark again', () => {
-    const { layer, touch, lines } = makeLayer();
-    INSTRUMENT_NODES.forEach((_, i) => layer.playNote(i, 0.5, 1, 2));
+    const { layer, touch, run, lines } = makeLayer();
+    INSTRUMENT_NODES.forEach((_, i) => layer.playNotes(i, [{ height: 0.5, seconds: 0.1 }], 1, 2));
     layer.update(2.2);
     expect(lines()).toBeGreaterThan(0);
-    layer.update(3.05);
+    run(2.2, 3.1);
     expect(touch.mock.calls.filter(([vertex]) => vertex === at(15, 15))).toHaveLength(INSTRUMENT_NODES.length);
     layer.update(5);
+    expect(lines()).toBe(0);
+  });
+
+  it('sends one bolt for each note of a chord', () => {
+    const { layer, touch, run } = makeLayer();
+    layer.playNotes(3, [0.1, 0.3, 0.5, 0.7, 0.9].map((height) => ({ height, seconds: 0.2 })), 1, 2);
+    run(2, 3.2);
+    expect(touch.mock.calls.filter(([vertex]) => vertex === at(15, 15))).toHaveLength(5);
+  });
+
+  it('takes a different way each time', () => {
+    const ways = Array.from({ length: 12 }, () => {
+      const { layer, touch, run } = makeLayer();
+      layer.playNotes(0, [{ height: 0.5, seconds: 0.1 }], 1, 2);
+      run(2, 3.1);
+      return touch.mock.calls.map(([vertex]) => vertex).join();
+    });
+    expect(new Set(ways).size).toBeGreaterThan(1);
+  });
+
+  it('keeps a held note joined to the hub until it ends or is let go', () => {
+    const held = [{ height: 0.5, seconds: 4 }];
+    const { layer, run, lines } = makeLayer();
+    layer.playNotes(2, held, 1, 2);
+    run(2, 5.9);
+    expect(lines()).toBeGreaterThan(0);
+    layer.update(7.5);
+    expect(lines()).toBe(0);
+
+    layer.playNotes(2, held, 1, 10);
+    layer.update(11.5);
+    layer.release(11.5, 1); // another instrument
+    layer.update(13);
+    expect(lines()).toBeGreaterThan(0);
+    layer.release(13);
+    layer.update(14.5);
     expect(lines()).toBe(0);
   });
 

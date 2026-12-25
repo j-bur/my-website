@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SONG_NOTES } from '../song/notes';
 import { setLoopOnMesh, songLoop, songPosition, toggleInstrument, toggleSong, useSongStore } from '../song/player';
-import { notesBetween, stretchesPlayed } from '../song/timeline';
+import { SECONDS_PER_BEAT, notesBetween, stretchesPlayed } from '../song/timeline';
 import { MeshScene } from './MeshScene';
 import { NAV_NODES, HUB_NODE_INDEX, INSTRUMENT_NODES } from './meshConfig';
 import { useTunnelStatus } from './useTunnelStatus';
@@ -58,13 +58,21 @@ export function LandingPage() {
       const position = songPosition();
       const from = lastSongPosition;
       lastSongPosition = position;
-      if (!playing || position === from) return;
+      if (!playing) {
+        scene.releaseNotes();
+        return;
+      }
+      if (position === from) return;
+      if (position < from || position - from > 1) scene.releaseNotes(); // the song jumped or went round
       const stretches = stretchesPlayed(from, position, songLoop());
       INSTRUMENT_NODES.forEach(({ id }, i) => {
-        if (muted[id]) return;
+        if (muted[id]) {
+          scene.releaseNotes(i);
+          return;
+        }
         for (const { start, end } of stretches) {
-          for (const [, height, strength] of notesBetween(SONG_NOTES[id], start, end)) {
-            scene.playNote(i, height, strength);
+          for (const [, strength, voices] of notesBetween(SONG_NOTES[id], start, end)) {
+            scene.playNotes(i, voices.map(([height, beats]) => ({ height, seconds: beats * SECONDS_PER_BEAT })), strength);
           }
         }
       });

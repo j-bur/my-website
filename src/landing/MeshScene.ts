@@ -19,7 +19,7 @@ import { buildMeshGraph, edgeKey, type MeshGraph } from './meshGraph';
 import { placeNavNodes, projectNavNodes, type PlacedNavNode, type NavProjection } from './navNodes';
 import { findPath, pathToEdgeKeys } from './pathfinding';
 import { LightningEffect } from './cursorInteraction';
-import { MusicLayer, placeInstrumentNodes, type InstrumentState } from './musicLayer';
+import { MusicLayer, placeInstrumentNodes, type InstrumentState, type VoiceLight } from './musicLayer';
 
 /** Threshold in screen pixels for cursor-to-node hover detection. */
 const HOVER_DISTANCE_PX = 150;
@@ -721,11 +721,16 @@ export class MeshScene {
     return this.music?.getLevel(instrument) ?? 0;
   }
 
-  /** An instrument plays a note: light on the edges, bright faces and a ripple in the water. */
-  playNote(instrument: number, height: number, strength: number): void {
+  /** An instrument plays one or more notes together: a bolt for each, bright faces and a ripple in the water. */
+  playNotes(instrument: number, voices: readonly VoiceLight[], strength: number): void {
     const node = this.placedNavNodes[this.instrumentBase + instrument];
-    this.music?.playNote(instrument, height, strength, this.now);
+    this.music?.playNotes(instrument, voices, strength, this.now);
     this.addDrop(node.baseX, node.baseZ, this.now, INSTRUMENT_NODES[instrument].ripple * strength);
+  }
+
+  /** Let go of the notes that one instrument, or every instrument, is holding. */
+  releaseNotes(instrument?: number): void {
+    this.music?.release(this.now, instrument);
   }
 
   /** Find the nearest nav node to the cursor, respecting per-node radius, priority, and visibility. */
