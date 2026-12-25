@@ -127,6 +127,11 @@ export class LightningEffect {
     return anyActive;
   }
 
+  /** Light up the mesh around a vertex. Shows on the next update(). */
+  inject(vertex: number, energy: number): void {
+    this.bfsInject(vertex, energy);
+  }
+
   /** BFS from source vertex, injecting decaying energy at each hop. */
   private bfsInject(source: number, baseEnergy: number): void {
     const adj = this.graph.adjacency;

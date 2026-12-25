@@ -1,5 +1,7 @@
 // Landing page mesh configuration — constants ported from source/landing-mockup.html
 
+import { INSTRUMENTS, type InstrumentId } from '../song/instruments';
+
 // --- Grid & mesh generation ---
 export const COLS = 44;
 export const ROWS = 32;
@@ -57,20 +59,47 @@ export interface NavNodeDef {
   hoverRadiusMultiplier?: number;
   /** Lower priority = loses to higher-priority nodes within range (default 0). */
   hoverPriority?: number;
+  /** Show the label all the time instead of only near the cursor. */
+  alwaysLabelled?: boolean;
+  /** Fixed place on the screen (-1 to 1 each way, y up) instead of an automatic one. */
+  screen?: readonly [x: number, y: number];
 }
 
 export const NAV_NODES: NavNodeDef[] = [
   { label: 'You', url: '', external: false },
   { label: 'FoundryVTT', url: 'https://foundry.jamesburns.cc', external: true, hoverRadiusMultiplier: 2, hoverPriority: -1 },
-  { label: 'Gauldurg', url: '/#/deck-builder', external: false },
+  { label: 'Song', url: '/#/song', external: false, alwaysLabelled: true, screen: [0.07, 0.36] },
 ];
+
+/** The song's instruments. They join the mesh once a visitor has played the song. */
+export interface InstrumentNodeDef {
+  id: InstrumentId;
+  label: string;
+  color: string;
+  /** Place on the screen at load, from -1 (left, bottom) to 1 (right, top). */
+  screen: [x: number, y: number];
+  /** Height of the ripple each note makes in the water. */
+  ripple: number;
+}
+
+const INSTRUMENT_PLACES: Record<InstrumentId, Pick<InstrumentNodeDef, 'screen' | 'ripple'>> = {
+  fiddle: { screen: [-0.5, 0.36], ripple: 5 },
+  guitar: { screen: [0.5, 0.36], ripple: 7 },
+  cello: { screen: [-0.62, -0.34], ripple: 10 },
+  piano: { screen: [0.62, -0.34], ripple: 7 },
+  percussion: { screen: [0, -0.5], ripple: 4 },
+};
+
+export const INSTRUMENT_NODES: InstrumentNodeDef[] = INSTRUMENTS.map(({ id, name, color }) => ({
+  id, label: name, color, ...INSTRUMENT_PLACES[id],
+}));
 
 export const HUB_NODE_INDEX = 0; // 'You' is the hub (non-navigable anchor)
 
 export const NAV_PLACEMENT = {
   minHops: 8,
   maxHops: 25,
-  minAngularSpread: Math.PI / 3, // 60 degrees minimum between non-hub nodes
+  minAngularSpread: Math.PI / 4, // 45 degrees minimum between non-hub nodes
   screenMarginNDC: 0.85, // reject candidates beyond ±this in NDC X (keeps nodes on-screen)
 };
 
@@ -363,6 +392,38 @@ ${VERT_COMMON}
     vAlpha = max(vAlpha, aEnergy * 0.5);
   }
   vAlpha *= revealFade * boundaryFade;
+}
+`;
+
+// --- Music overlay (musicLayer.ts): same waves and ripples as the mesh, its own colour and glow ---
+export const MUSIC_LINE_VERT_SRC = /* glsl */ `
+attribute vec4 aGlow; // rgb = instrument colour, a = brightness
+${VERT_COMMON}
+  vColor = aGlow.rgb;
+  vAlpha = aGlow.a * revealFade;
+}
+`;
+
+export const MUSIC_POINT_VERT_SRC = /* glsl */ `
+attribute vec4 aGlow;
+attribute float aSize;
+${VERT_COMMON}
+  vColor = aGlow.rgb;
+  vAlpha = aGlow.a * revealFade;
+  gl_PointSize = aSize * uPointSize;
+}
+`;
+
+/** Round dot with a bright centre and a soft edge. */
+export const MUSIC_POINT_FRAG_SRC = /* glsl */ `
+precision mediump float;
+varying float vAlpha;
+varying vec3 vColor;
+void main() {
+  float r = length(gl_PointCoord - 0.5) * 2.0;
+  float core = 1.0 - smoothstep(0.3, 0.42, r);
+  float halo = pow(max(1.0 - r, 0.0), 2.0) * 0.7;
+  gl_FragColor = vec4(mix(vColor, vec3(1.0), core * 0.35), max(core, halo) * vAlpha);
 }
 `;
 

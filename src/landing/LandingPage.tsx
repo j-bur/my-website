@@ -1,7 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { SONG_NOTES } from '../song/notes';
+import { setLoopOnMesh, songLoop, songPosition, toggleInstrument, toggleSong, useSongStore } from '../song/player';
+import { notesBetween, stretchesPlayed } from '../song/timeline';
 import { MeshScene } from './MeshScene';
-import { NAV_NODES, HUB_NODE_INDEX } from './meshConfig';
+import { NAV_NODES, HUB_NODE_INDEX, INSTRUMENT_NODES } from './meshConfig';
 import { useTunnelStatus } from './useTunnelStatus';
 
 /** Index of FoundryVTT in NAV_NODES (tunnel-dependent visibility). */
@@ -15,6 +18,16 @@ export function LandingPage() {
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const navigate = useNavigate();
   const tunnelUp = useTunnelStatus() === 'up';
+  const instrumentRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const songStarted = useSongStore((s) => s.started);
+  const songPlaying = useSongStore((s) => s.playing);
+  const muted = useSongStore((s) => s.muted);
+
+  // The teaser is short, so it repeats for as long as the visitor stays on the mesh
+  useEffect(() => {
+    setLoopOnMesh(true);
+    return () => setLoopOnMesh(false);
+  }, []);
 
   // Sync tunnel visibility to MeshScene whenever it changes
   useEffect(() => {
@@ -38,6 +51,25 @@ export function LandingPage() {
     }
 
 
+    // Turn the notes that began since the last frame into light and ripples
+    let lastSongPosition = songPosition();
+    const playNewNotes = () => {
+      const { playing, muted } = useSongStore.getState();
+      const position = songPosition();
+      const from = lastSongPosition;
+      lastSongPosition = position;
+      if (!playing || position === from) return;
+      const stretches = stretchesPlayed(from, position, songLoop());
+      INSTRUMENT_NODES.forEach(({ id }, i) => {
+        if (muted[id]) return;
+        for (const { start, end } of stretches) {
+          for (const [, height, strength] of notesBetween(SONG_NOTES[id], start, end)) {
+            scene.playNote(i, height, strength);
+          }
+        }
+      });
+    };
+
     // Defer reveal animation if loading in portrait on mobile — play after rotating to landscape
     let orientationCleanup: (() => void) | null = null;
     const portraitMobileQuery = window.matchMedia('(orientation: portrait) and (max-width: 768px)');
@@ -59,18 +91,35 @@ export function LandingPage() {
 
     // Frame callback: update label positions + hover glow via direct DOM manipulation
     scene.setFrameCallback((projections) => {
+      playNewNotes();
       const hovered = scene.getHoveredNode();
-      for (let i = 0; i < projections.length; i++) {
+      const instrumentBase = scene.getInstrumentBase();
+
+      const { started, muted } = useSongStore.getState();
+      INSTRUMENT_NODES.forEach(({ id }, i) => {
+        const el = instrumentRefs.current[i];
+        const projection = projections[instrumentBase + i];
+        if (!el || !projection) return;
+        const { screenX, screenY, labelOffsetY, node } = projection;
+        el.style.transform = `translate(${screenX}px, ${screenY - Math.max(labelOffsetY, 26)}px) translateX(-50%)`;
+        const brightness = hovered === node ? 1 : muted[id] ? 0.45 : 0.85 + 0.15 * scene.getInstrumentLevel(i);
+        el.style.opacity = started ? String(brightness) : '0';
+        el.classList.toggle('instrument-label-hovered', hovered === node);
+      });
+
+      for (let i = 0; i < instrumentBase; i++) {
         const el = labelRefs.current[i];
         if (!el) continue;
         const { screenX, screenY, labelOffsetY, node } = projections[i];
-        el.style.transform = `translate(${screenX - 4}px, ${screenY - labelOffsetY}px)`;
+        // Labels that are always shown need to clear their dot, even far away
+        const lift = node.alwaysLabelled ? Math.max(labelOffsetY, 26) : labelOffsetY;
+        el.style.transform = `translate(${screenX - 4}px, ${screenY - lift}px)`;
 
         const isHub = i === HUB_NODE_INDEX;
         const isHovered = hovered !== null && node.vertexIndex === hovered.vertexIndex;
 
         // Hub always visible; other labels hidden until cursor is within range
-        el.style.opacity = (isHub || isHovered) ? '1' : '0';
+        el.style.opacity = (isHub || isHovered) ? '1' : node.alwaysLabelled ? '0.85' : '0';
 
         // Toggle hover glow class
         el.classList.toggle('nav-label-hovered', isHovered);
@@ -93,11 +142,14 @@ export function LandingPage() {
       canvas.style.cursor = 'default';
     };
 
-    // Click navigation
-    const onClick = () => {
+    // Click: open the hovered node's page, or switch the hovered instrument off or on
+    const activateHoveredNode = () => {
       const hovered = scene.getHoveredNode();
       if (!hovered) return;
-      if (hovered.external) {
+      const instrument = scene.getPlacedNavNodes().indexOf(hovered) - scene.getInstrumentBase();
+      if (instrument >= 0) {
+        toggleInstrument(INSTRUMENT_NODES[instrument].id);
+      } else if (hovered.external) {
         window.open(hovered.url, '_blank', 'noopener,noreferrer');
       } else if (hovered.url) {
         // Strip /# prefix for hash router (meshConfig URLs are /#/path format)
@@ -144,15 +196,7 @@ export function LandingPage() {
         const distance = Math.sqrt((endX - start.x) ** 2 + (endY - start.y) ** 2);
 
         if (duration < TAP_MAX_DURATION && distance < TAP_MAX_DISTANCE) {
-          const hovered = scene.getHoveredNode();
-          if (hovered) {
-            if (hovered.external) {
-              window.open(hovered.url, '_blank', 'noopener,noreferrer');
-            } else if (hovered.url) {
-              const path = hovered.url.replace(/^\/#/, '');
-              navigate(path);
-            }
-          }
+          activateHoveredNode();
         }
       }
       touchStartRef.current = null;
@@ -169,7 +213,7 @@ export function LandingPage() {
     canvas.addEventListener('mouseenter', onMouseEnter);
     canvas.addEventListener('mousemove', onMouseMove);
     canvas.addEventListener('mouseleave', onMouseLeave);
-    canvas.addEventListener('click', onClick);
+    canvas.addEventListener('click', activateHoveredNode);
     canvas.addEventListener('touchstart', onTouchStart, { passive: false });
     canvas.addEventListener('touchmove', onTouchMove, { passive: false });
     canvas.addEventListener('touchend', onTouchEnd, { passive: false });
@@ -185,7 +229,7 @@ export function LandingPage() {
       canvas.removeEventListener('mouseenter', onMouseEnter);
       canvas.removeEventListener('mousemove', onMouseMove);
       canvas.removeEventListener('mouseleave', onMouseLeave);
-      canvas.removeEventListener('click', onClick);
+      canvas.removeEventListener('click', activateHoveredNode);
       canvas.removeEventListener('touchstart', onTouchStart);
       canvas.removeEventListener('touchmove', onTouchMove);
       canvas.removeEventListener('touchend', onTouchEnd);
@@ -196,6 +240,13 @@ export function LandingPage() {
       sceneRef.current = null;
     };
   }, [navigate]);
+
+  // Put the instruments on the mesh once the song has been played, dimmed if switched off
+  useEffect(() => {
+    INSTRUMENT_NODES.forEach(({ id }, i) => {
+      sceneRef.current?.setInstrumentState(i, !songStarted ? 'hidden' : muted[id] ? 'muted' : 'on');
+    });
+  }, [songStarted, muted]);
 
   return (
     <div className="relative w-full h-screen bg-black overflow-hidden">
@@ -223,6 +274,23 @@ export function LandingPage() {
           </div>
         );
       })}
+
+      {INSTRUMENT_NODES.map(({ id, label, color }, i) => (
+        <div
+          key={id}
+          ref={(el) => { instrumentRefs.current[i] = el; }}
+          className={`nav-label instrument-label${muted[id] ? ' instrument-label-muted' : ''}`}
+          style={{ color }}
+        >
+          {label}
+        </div>
+      ))}
+
+      {songStarted && (
+        <div className="mesh-player">
+          <button type="button" onClick={toggleSong}>{songPlaying ? 'Pause' : 'Play'}</button>
+        </div>
+      )}
 
       {/* Portrait orientation overlay — CSS shows only on small portrait screens */}
       <div className="portrait-overlay">

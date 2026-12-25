@@ -27,7 +27,8 @@ Nav nodes are mesh vertices placed via BFS hop distance from a central hub (Foun
 | Label | Role | Link | Type |
 |-------|------|------|------|
 | FoundryVTT | Hub (center vertex) | `https://foundry.jamesburns.cc` | External |
-| Gauldurg | Nav node (8–25 hops from hub) | `/#/deck-builder` | Internal |
+| Song | Nav node, label always shown (`alwaysLabelled`) | `/#/song` | Internal |
+| Fiddle, Guitar, Cello, Piano, Percussion | Fixed screen positions; appear once the song has been played | Click switches the instrument off or on | — |
 
 ---
 
@@ -45,6 +46,7 @@ src/landing/
   navNodes.ts            # Nav node placement (BFS) + screen projection (Phase 1)
   pathfinding.ts         # BFS shortest path + edge key conversion (Phase 2)
   cursorInteraction.ts   # Lightning wavefront simulation (Phase 6b)
+  musicLayer.ts          # Overlay that draws the song's notes as light on the mesh
 ```
 
 ### Dependencies
@@ -65,13 +67,14 @@ No `simplex-noise` — noise is computed in GLSL on the GPU. CPU-side noise (in 
 - **Three.js handles projection** — PerspectiveCamera replaces the mockup's custom landscape camera math.
 - **Cursor ripple** (Phase 6a) — drop positions stored in a 64-slot ring buffer, uploaded as `uDrops[64]` uniform. Ripple simulation runs entirely in `VERT_COMMON` (GPU). MeshScene handles screen→world raycast, velocity tracking, adaptive drop spacing, and path interpolation for fast cursor movement.
 - **Graph lightning** (Phase 6b) — CPU-side BFS energy dispersal from nearest vertex to cursor, via `LightningEffect` in `cursorInteraction.ts`. Per-vertex energy uploaded as `aEnergy` buffer attribute on all three geometry passes (edges, points, triangles). Spatial hash in `meshGraph.ts` for O(1) nearest-vertex lookup. Cursor path interpolation for fast movement (separate from Phase 6a's interpolation — see `docs/landing/BACKLOG.md` Architecture Notes).
+- **Music overlay** (`musicLayer.ts`) — a separate, additively blended layer with its own small buffers and two materials composed from `VERT_COMMON`, so it follows waves and ripples without changing the mesh's own shaders. `LandingPage` reads the audio clock each frame and calls `scene.playNote()` for every note that just began; every note sends a spark along mesh edges to the hub (pitch picks one of 7 routes) and lights the edges within 3 hops of its instrument, and both reuse the existing ripple drops and lightning energy.
 - **ResizeObserver** for responsive canvas sizing.
 - **No path aliases**: All imports use relative paths.
 
 ### Routing
 
 - `/#/` → `LandingPage` (index route)
-- Siphon routes (`/#/combat`, `/#/deck-builder`) wrapped in `SiphonLayout`
+- Siphon routes (`/#/combat`, `/#/deck-builder`) wrapped in `SiphonLayout`; the app is parked, so they exist only under `npm run dev` and have no nav node. Unknown addresses go to the landing page
 - `App.tsx` is a neutral shell (`min-h-screen text-white`, no feature-specific styling)
 
 ### Reference

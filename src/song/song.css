@@ -1,0 +1,211 @@
+/* Song page: the landing page's black and small capitals, with a book-like text face. */
+.song-page {
+  --song-ink: #ece7dc;
+  --song-dim: #a5a09a;
+  --song-rule: #2c292e;
+  --song-accent: #00d4aa;
+  --song-label: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --song-text: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  min-height: 100vh;
+  padding: 1.25rem 0 5rem;
+  background: #000;
+  color: var(--song-ink);
+  font-family: var(--song-text);
+}
+
+.song-page button { font: inherit; color: inherit; cursor: pointer; }
+.song-page :focus-visible { outline: 2px solid var(--song-accent); outline-offset: 3px; }
+
+.song-header, .song-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 1rem;
+  padding: 0 clamp(1rem, 3vw, 2.5rem);
+}
+.song-header h1 { margin: 0; font-size: clamp(1.6rem, 3.4vw, 2.3rem); font-weight: 400; line-height: 1.15; }
+.song-subtitle { margin: 0; color: var(--song-dim); font-style: italic; font-size: 1.05rem; }
+.song-back {
+  order: 3;
+  margin-left: auto;
+  color: var(--song-dim);
+  font: 13px var(--song-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-decoration: none;
+  transition: color 1.2s ease;
+}
+/* The music keeps playing on the mesh, so the way back lights up with it. */
+.song-back[data-playing="true"] { color: var(--song-accent); }
+.song-back:hover { color: var(--song-ink); transition-duration: 0.15s; }
+
+/* Stays in reach while the visitor reads the analysis and plays bars from it. */
+.song-controls { position: sticky; top: 0; z-index: 5; align-items: center; margin: 0.35rem 0 0; padding-block: 0.6rem 0.75rem; background: #000; }
+.song-controls button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 1.1rem;
+  border: 1px solid var(--song-rule);
+  border-radius: 999px;
+  background: none;
+  font: 13px var(--song-label);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.song-controls .song-play { min-width: 8.2rem; justify-content: center; border-color: var(--song-accent); background: var(--song-accent); color: #00231c; font-weight: 600; }
+.song-play svg { width: 16px; height: 16px; fill: currentColor; }
+.song-play:hover { filter: brightness(1.12); }
+.song-loop, .song-reset { color: var(--song-dim); }
+.song-loop:hover, .song-reset:hover { border-color: var(--song-dim); }
+.song-loop[aria-pressed="true"] { border-color: var(--song-accent); color: var(--song-accent); }
+.song-controls .song-raw { margin-left: auto; padding: 0; border: 0; border-radius: 4px; color: var(--song-dim); }
+.song-controls .song-raw[aria-checked="true"] { color: var(--song-ink); }
+/* Keep every control on one line on phones, so choosing a loop never moves the score. */
+@media (max-width: 480px) {
+  .song-controls { column-gap: 0.5rem; }
+  .song-controls button { padding: 0 0.8rem; letter-spacing: 0.05em; }
+  .song-controls .song-play { min-width: 6.6rem; }
+  .song-wide-only { display: none; }
+}
+.song-error { margin: 0; font-size: 1rem; }
+.song-error:empty { display: none; }
+
+/* Sliding on/off switch. --part gives it an instrument's colour. */
+.switch-track {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 16px;
+  border-radius: 999px;
+  background: #3a363d;
+  transition: background 0.18s;
+}
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #a5a09a;
+  transition: transform 0.18s, background 0.18s;
+}
+.switch[aria-checked="true"] .switch-track { background: var(--part, var(--song-accent)); }
+.switch[aria-checked="true"] .switch-track::after { transform: translateX(14px); background: #0a090b; }
+
+/* --- Sheet music --- */
+.score {
+  position: relative;
+  overflow-x: auto;
+  border-block: 1px solid var(--song-rule);
+  background: #0a090b;
+  scrollbar-color: #4e4a50 transparent;
+}
+.score-symbols { position: absolute; }
+.score-sheet { position: relative; padding: 34px 24px 26px 16px; box-sizing: content-box; }
+.score-staves { cursor: pointer; user-select: none; }
+
+/* Bar numbers above the staves: drag to choose bars to loop. */
+.loop-ruler {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 34px;
+  padding-left: 16px;
+  border-bottom: 1px solid var(--song-rule);
+  background: #121014;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.loop-ruler:hover { background: #18151b; }
+.loop-ruler > span { position: absolute; bottom: 0; margin-left: 16px; }
+.ruler-bar { top: 0; padding: 5px 0 0 6px; border-left: 1px solid #6d6872; color: var(--song-dim); font: 12px var(--song-label); pointer-events: none; }
+.ruler-beat { height: 7px; border-left: 1px solid #4e4a50; pointer-events: none; }
+.loop-region {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  margin-left: 16px;
+  border-inline: 1px solid #6d6872;
+  background: rgba(236, 231, 220, 0.05);
+  pointer-events: none;
+}
+.loop-region[data-on="true"] { border-color: var(--song-accent); background: rgba(0, 212, 170, 0.1); }
+.loop-region::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: #6d6872; }
+.loop-region[data-on="true"]::before { background: var(--song-accent); }
+.loop-ruler > .loop-edge { top: 0; z-index: 1; width: 22px; margin-left: 5px; cursor: ew-resize; }
+.loop-edge::after { content: ""; position: absolute; top: 0; left: 6px; border: 5px solid transparent; border-top: 11px solid #6d6872; }
+.loop-edge[data-on="true"]::after { border-top-color: var(--song-accent); }
+.part-name {
+  position: sticky;
+  left: 1rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 34px;
+  padding: 0 0.75rem 0 0;
+  border: 0;
+  background: #0a090b;
+  font: 600 13px var(--song-label) !important;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--part) !important;
+}
+.part-name:hover .switch-track { filter: brightness(1.2); }
+.score-staff { display: block; overflow: visible; fill: currentColor; transition: opacity 0.3s; }
+.score-row[data-muted="true"] .score-staff { opacity: 0.16; }
+.score-row[data-muted="true"] .part-name { color: var(--song-dim) !important; }
+.score-staff .st { fill: none; stroke: #716d69; stroke-width: 0.6; }
+.score-staff .bl { fill: none; stroke: #a5a09a; stroke-width: 0.8; }
+.score-staff .fb { fill: none; stroke: currentColor; stroke-width: 3; }
+.score-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 19px;
+  z-index: 1;
+  width: 2px;
+  background: var(--song-accent);
+  box-shadow: 0 0 10px 1px rgba(0, 212, 170, 0.55);
+  pointer-events: none;
+}
+/* Handle at the foot of the line, for moving it by hand on any screen. */
+.score-knob { position: absolute; bottom: 0; left: -21px; width: 44px; height: 30px; cursor: ew-resize; pointer-events: auto; touch-action: none; }
+.score-knob::after { content: ""; position: absolute; bottom: 6px; left: 15px; width: 14px; height: 14px; border-radius: 50%; background: var(--song-accent); }
+.score-knob:hover::after { box-shadow: 0 0 0 4px rgba(0, 212, 170, 0.25); }
+
+/* --- Analysis --- */
+.analysis {
+  max-width: 42rem;
+  margin: 3.5rem auto 0;
+  padding: 0 clamp(1rem, 3vw, 2.5rem);
+  font-size: 1.125rem;
+  line-height: 1.65;
+}
+.analysis h2 { scroll-margin-top: 5rem; margin: 0 0 1rem; font-size: 1.9rem; font-weight: 400; line-height: 1.2; }
+.analysis h3 { margin: 2.6rem 0 0.6rem; font-size: 1.35rem; font-weight: 400; line-height: 1.3; }
+.analysis p, .analysis ul { margin: 0 0 1.05rem; }
+.analysis ul { padding-left: 1.2rem; list-style: disc; }
+.analysis li { margin-bottom: 0.45rem; }
+.analysis .bar-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--song-accent);
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 212, 170, 0.4);
+  text-underline-offset: 3px;
+}
+.analysis .bar-link:hover { text-decoration-color: currentColor; }
+.analysis .aside { padding: 0.9rem 1.1rem; background: #121014; border-radius: 6px; color: #cfc9bf; }
+.analysis table { width: 100%; margin: 1.4rem 0 1.8rem; border-collapse: collapse; font-size: 1rem; line-height: 1.45; }
+.analysis caption { padding-bottom: 0.6rem; color: var(--song-dim); text-align: left; font-style: italic; }
+.analysis th, .analysis td { padding: 0.55rem 0.9rem 0.55rem 0; border-top: 1px solid var(--song-rule); text-align: left; vertical-align: top; }
+.analysis thead th { border-top: 0; color: var(--song-dim); font-weight: 400; font-style: italic; }
+.analysis td:nth-child(2) { min-width: 6rem; }
+.analysis figure { margin: 1.4rem 0; }
+.analysis figcaption { color: var(--song-dim); font-size: 0.98rem; }

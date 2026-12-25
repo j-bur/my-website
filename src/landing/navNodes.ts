@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { NavNodeDef } from './meshConfig';
 import { NAV_PLACEMENT, HUB_NODE_INDEX } from './meshConfig';
-import type { MeshGraph } from './meshGraph';
+import { buildSpatialHash, findNearestVertex, type MeshGraph } from './meshGraph';
 
 export interface PlacedNavNode extends NavNodeDef {
   vertexIndex: number;
@@ -14,6 +14,15 @@ export interface NavProjection {
   screenX: number;
   screenY: number;
   labelOffsetY: number; // perspective-correct pixel offset for label above node
+}
+
+/** Find the mesh vertex that appears at a place on the screen (-1 to 1 each way, y up). */
+export function vertexAtScreen(graph: MeshGraph, camera: THREE.PerspectiveCamera, screen: readonly [number, number]): number {
+  // Follow the camera's ray through that place down to the water (y = 0).
+  const ray = new THREE.Vector3(screen[0], screen[1], 1).unproject(camera).sub(camera.position);
+  const t = -camera.position.y / ray.y;
+  const hash = buildSpatialHash(graph.positions, graph.vertexCount, 80);
+  return Math.max(findNearestVertex(hash, graph.positions, camera.position.x + ray.x * t, camera.position.z + ray.z * t), 0);
 }
 
 /**
@@ -84,6 +93,12 @@ export function placeNavNodes(
   const otherDefs = navDefs.filter((_, i) => i !== HUB_NODE_INDEX);
 
   for (const def of otherDefs) {
+    if (def.screen) {
+      const v = vertexAtScreen(graph, camera, def.screen);
+      placed.push({ ...def, vertexIndex: v, baseX: positions[v * 2], baseZ: positions[v * 2 + 1] });
+      continue;
+    }
+
     // Collect candidate vertices within hop range and visible frustum
     const candidates: number[] = [];
     for (let i = 0; i < vertexCount; i++) {

@@ -15,6 +15,7 @@ src/
   App.tsx, main.tsx, index.css, setupTests.ts   # Shared app shell
   siphon/          # Echo Siphon companion app — see src/siphon/CLAUDE.md
   landing/         # Animated mesh landing page — see src/landing/CLAUDE.md
+  song/            # Sheet music player with analysis, linked to the mesh — see src/song/CLAUDE.md
 ```
 
 **When working on a specific feature**, read that feature's `CLAUDE.md` first. It contains the rules, source-of-truth references, and gotchas specific to that domain.

@@ -12,12 +12,14 @@ import {
   FRACTAL_VERT_SRC, FRACTAL_RESOLUTION,
   NAV_NODES, HUB_NODE_INDEX,
   FACE_PALETTE, REVEAL,
+  INSTRUMENT_NODES, MUSIC_LINE_VERT_SRC, MUSIC_POINT_VERT_SRC, MUSIC_POINT_FRAG_SRC,
 } from './meshConfig';
 import { SHADERS, buildFractalFragShader, type ShaderDef } from './shaderRegistry';
 import { buildMeshGraph, edgeKey, type MeshGraph } from './meshGraph';
 import { placeNavNodes, projectNavNodes, type PlacedNavNode, type NavProjection } from './navNodes';
 import { findPath, pathToEdgeKeys } from './pathfinding';
 import { LightningEffect } from './cursorInteraction';
+import { MusicLayer, placeInstrumentNodes, type InstrumentState } from './musicLayer';
 
 /** Threshold in screen pixels for cursor-to-node hover detection. */
 const HOVER_DISTANCE_PX = 150;
@@ -65,6 +67,14 @@ export class MeshScene {
   private pointEnergyAttr: THREE.BufferAttribute | null = null;
   private triEnergyAttr: THREE.BufferAttribute | null = null;
   private triVertexIndices: Uint32Array | null = null; // original vertex indices for triangle buffer
+
+  // Music overlay: the song's instruments as extra nodes
+  private music: MusicLayer | null = null;
+  private musicLineMat: THREE.ShaderMaterial;
+  private musicPointMat: THREE.ShaderMaterial;
+  /** Index of the first instrument in placedNavNodes. */
+  private instrumentBase = 0;
+  private now = 0;
 
   // Phase 7: staged reveal
   private revealComplete = false;
@@ -200,6 +210,13 @@ export class MeshScene {
     this.triMat = this.createMaterial(sharedUniforms, heightUniforms, wakeUniforms, TRI_ALPHA.min, TRI_ALPHA.range, 1.0, VERT_SRC);
     this.edgeMat = this.createMaterial(sharedUniforms, heightUniforms, wakeUniforms, EDGE_ALPHA.min, EDGE_ALPHA.range, 1.0, EDGE_VERT_SRC, EDGE_FRAG_SRC);
     this.pointMat = this.createMaterial(sharedUniforms, heightUniforms, wakeUniforms, POINT_ALPHA.min, POINT_ALPHA.range, POINT_SIZE, POINT_VERT_SRC, POINT_FRAG_SRC);
+
+    this.musicLineMat = this.createMaterial(sharedUniforms, heightUniforms, wakeUniforms, 0, 1, 1.0, MUSIC_LINE_VERT_SRC, EDGE_FRAG_SRC);
+    this.musicPointMat = this.createMaterial(sharedUniforms, heightUniforms, wakeUniforms, 0, 1, this.renderer.getPixelRatio(), MUSIC_POINT_VERT_SRC, MUSIC_POINT_FRAG_SRC);
+    this.musicLineMat.blending = THREE.AdditiveBlending;
+    this.musicPointMat.blending = THREE.AdditiveBlending;
+    this.musicLineMat.depthTest = false;
+    this.musicPointMat.depthTest = false;
 
     this.buildMesh();
 
@@ -411,7 +428,8 @@ export class MeshScene {
     // (no render frame has run yet, so matrixWorld hasn't been computed from position/quaternion)
     this.camera.updateMatrixWorld(true);
     const navResult = placeNavNodes(this.graph, NAV_NODES, this.camera);
-    this.placedNavNodes = navResult.placed;
+    this.instrumentBase = navResult.placed.length;
+    this.placedNavNodes = [...navResult.placed, ...placeInstrumentNodes(this.graph, this.camera)];
     this.maxHopDist = navResult.maxHopDist;
     const hopDist = navResult.hopDist;
 
@@ -440,11 +458,15 @@ export class MeshScene {
 
     const isNavNode = new Float32Array(nPts);
     isNavNode[this.placedNavNodes[HUB_NODE_INDEX].vertexIndex] = 1.0;
+    for (const node of this.placedNavNodes) {
+      if (node.alwaysLabelled) isNavNode[node.vertexIndex] = 1.0;
+    }
     this.isNavNodeAttr = new THREE.BufferAttribute(isNavNode, 1);
     pointGeom.setAttribute('aIsNavNode', this.isNavNodeAttr);
 
     // All nav nodes start visible; LandingPage can toggle via setNavNodeVisible()
-    this.navNodeVisible = this.placedNavNodes.map(() => true);
+    // Instruments stay hidden until setInstrumentState() shows them.
+    this.navNodeVisible = this.placedNavNodes.map((_, i) => i < this.instrumentBase);
 
     // aEnergy attribute for lightning effect (1 per vertex)
     const pointEnergyData = new Float32Array(nPts);
@@ -468,6 +490,12 @@ export class MeshScene {
 
     // --- Phase 6b: lightning effect ---
     this.lightning = new LightningEffect(this.graph);
+
+    this.music = new MusicLayer(
+      this.graph, this.placedNavNodes, this.instrumentBase, this.musicLineMat, this.musicPointMat,
+      (vertex, energy) => this.lightning?.inject(vertex, energy),
+    );
+    this.scene.add(this.music.object);
   }
 
   /** Convert screen pixel position to world XZ by intersecting with Y=0 plane. */
@@ -496,6 +524,7 @@ export class MeshScene {
     // internally calls getDelta(), consuming the time step and leaving 0.
     const dt = this.clock.getDelta();
     const t = this.clock.getElapsedTime();
+    this.now = t;
 
     // FPS counter (dev-only)
     if (import.meta.env.DEV) {
@@ -541,12 +570,7 @@ export class MeshScene {
         for (let j = 0; j < count; j++) {
           this.lastDropX += stepX;
           this.lastDropZ += stepZ;
-          const base = this.dropIndex * 4;
-          this.drops[base] = this.lastDropX;
-          this.drops[base + 1] = this.lastDropZ;
-          this.drops[base + 2] = t;
-          this.drops[base + 3] = amp;
-          this.dropIndex = (this.dropIndex + 1) % MeshScene.NUM_DROPS;
+          this.addDrop(this.lastDropX, this.lastDropZ, t, amp);
         }
       }
     } else {
@@ -561,6 +585,9 @@ export class MeshScene {
         this.drops[base + 2], this.drops[base + 3],
       );
     }
+
+    // Music overlay (before lightning, so faces light up in the same frame)
+    this.music?.update(t);
 
     // Phase 6b: graph lightning update
     if (this.lightning && this.edgeEnergyAttr && this.pointEnergyAttr) {
@@ -672,6 +699,35 @@ export class MeshScene {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** Start a ripple. Takes the oldest slot in the ring buffer. */
+  private addDrop(x: number, z: number, time: number, amplitude: number): void {
+    this.drops.set([x, z, time, amplitude], this.dropIndex * 4);
+    this.dropIndex = (this.dropIndex + 1) % MeshScene.NUM_DROPS;
+  }
+
+  /** Index of the first instrument among the projections given to the frame callback. */
+  getInstrumentBase(): number {
+    return this.instrumentBase;
+  }
+
+  /** Show an instrument (by its place in INSTRUMENT_NODES), dim it, or take it off the mesh. */
+  setInstrumentState(instrument: number, state: InstrumentState): void {
+    this.music?.setState(instrument, state);
+    this.navNodeVisible[this.instrumentBase + instrument] = state !== 'hidden';
+  }
+
+  /** How strongly an instrument is sounding right now, 0 to 1. */
+  getInstrumentLevel(instrument: number): number {
+    return this.music?.getLevel(instrument) ?? 0;
+  }
+
+  /** An instrument plays a note: light on the edges, bright faces and a ripple in the water. */
+  playNote(instrument: number, height: number, strength: number): void {
+    const node = this.placedNavNodes[this.instrumentBase + instrument];
+    this.music?.playNote(instrument, height, strength, this.now);
+    this.addDrop(node.baseX, node.baseZ, this.now, INSTRUMENT_NODES[instrument].ripple * strength);
+  }
+
   /** Find the nearest nav node to the cursor, respecting per-node radius, priority, and visibility. */
   private updateHover(projections: NavProjection[]): void {
     if (!this.mouseActive) {
@@ -718,7 +774,7 @@ export class MeshScene {
       if (this.hoveredNode && this.isNavNodeAttr) {
         const prevIdx = this.placedNavNodes.indexOf(this.hoveredNode);
         const isHubOrVisibleNav = this.hoveredNode.vertexIndex === hubVertexIndex
-          || (prevIdx >= 0 && this.navNodeVisible[prevIdx]);
+          || (prevIdx >= 0 && prevIdx < this.instrumentBase && this.navNodeVisible[prevIdx]);
         if (!isHubOrVisibleNav) {
           (this.isNavNodeAttr.array as Float32Array)[this.hoveredNode.vertexIndex] = 0.0;
           this.isNavNodeAttr.needsUpdate = true;
@@ -761,10 +817,14 @@ export class MeshScene {
 
     // Zero out entire buffer
     data.fill(0);
+    this.music?.clearPath();
 
     if (targetVertexIndex !== null) {
       const path = this.navPaths.get(targetVertexIndex);
-      if (path && path.length > 1) {
+      const instrument = this.placedNavNodes.findIndex((node) => node.vertexIndex === targetVertexIndex) - this.instrumentBase;
+      if (path && instrument >= 0) {
+        this.music?.showPath(instrument, path); // drawn in the instrument's own colour
+      } else if (path && path.length > 1) {
         const edgeKeys = pathToEdgeKeys(path);
         for (const key of edgeKeys) {
           const edgeIdx = this.edgeKeyToIndex.get(key);
@@ -797,7 +857,7 @@ export class MeshScene {
       const hubVertexIndex = this.placedNavNodes[HUB_NODE_INDEX].vertexIndex;
       const prevIdx = this.placedNavNodes.indexOf(this.hoveredNode);
       const isHubOrVisibleNav = this.hoveredNode.vertexIndex === hubVertexIndex
-        || (prevIdx >= 0 && this.navNodeVisible[prevIdx]);
+        || (prevIdx >= 0 && prevIdx < this.instrumentBase && this.navNodeVisible[prevIdx]);
       if (!isHubOrVisibleNav && this.isNavNodeAttr) {
         (this.isNavNodeAttr.array as Float32Array)[this.hoveredNode.vertexIndex] = 0.0;
         this.isNavNodeAttr.needsUpdate = true;
@@ -916,6 +976,9 @@ export class MeshScene {
     this.triMat.dispose();
     this.edgeMat.dispose();
     this.pointMat.dispose();
+    this.music?.dispose();
+    this.musicLineMat.dispose();
+    this.musicPointMat.dispose();
 
     // Height field resources
     this.heightTarget.dispose();
